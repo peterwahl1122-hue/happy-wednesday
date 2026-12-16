@@ -44,7 +44,32 @@ canvas{background-size:auto 100%;background-position:82% center}
 <h1>Happy<span>Wednesday</span></h1>
 <button id="start" class="primary"><svg viewBox="0 0 24 24"><path d="M4 1L23 12 4 23Z"/></svg>Spiel starten</button></div></main>
 <canvas hidden id="field"></canvas>
-<header><div class="stat" id="record"><svg viewBox="0 0 24 24"><path d="M5 2h14v2h5q0 10-8 10l-3 2v3h5v3H6v-3h5v-3l-3-2Q0 14 0 4h5zm0 4H2q1 5 4 5zm14 0-1 5q3 0 4-5z" fill-rule="evenodd"/></svg>Rekord <span id="best">0</span></div><div hidden class="stat" id="score"></div><div hidden class="stat" id="timer"></div></header>
+<header><div class="stat" id="record"><svg viewBox="0 0 24 24"><path d="M5 2h14v2h5q0 10-8 10l-3 2v3h5v3H6v-3h5v-3l-3-2Q0 14 0 4h5zm0 4H2q1 5 4 5zm14 0-1 5q3 0 4-5z" fill-rule="evenodd"/></svg>Rekord <span id="best">0</span></div><div hidden class="stat" id="score"></div><div hidden class="stat" id="cell"></div><div hidden class="stat" id="timer"></div></header>
+<style>
+#tools{position:fixed;bottom:max(12px,env(safe-area-inset-bottom));width:100%;display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none}
+#bar{display:flex;gap:7px;justify-content:center;width:100%}
+#bar button{pointer-events:auto;font-size:clamp(15px,1.65vw,25px);padding:0 .62em;height:clamp(40px,6vh,55px);gap:.45em;letter-spacing:.4px}
+#bar b{font:700 13px Arial;color:inherit;border:1px solid currentColor;border-radius:4px;padding:2px 4px}
+#bar .ready{background:#ffdb29;color:#10142b}
+#bar .armed{background:#b33143}
+#hint{font:700 clamp(12px,1.2vw,17px)/1.3 Arial;background:#10142bea;color:white;border-radius:10px;padding:6px 12px;text-align:center;max-width:97%}
+#field~header .stat:not(#record){font-size:clamp(16px,1.75vw,26px);padding:0 .6em}
+#copy{touch-action:pan-y}
+@media(max-width:750px){
+#bar button{flex-direction:column;gap:1px;padding:0 3px;flex:1;letter-spacing:0;border-radius:9px;border-width:2px;font-size:clamp(11px,3.55vw,18px)}
+#bar{width:98%;gap:3px}#bar b{border:none;font-size:11px;padding:0}
+#field~header .stat:not(#record){font-size:clamp(12px,4vw,20px);padding:0 5px;letter-spacing:.2px}
+header,aside{gap:4px}aside{right:1.5vw}header{left:1.5vw}
+}
+@media(max-height:500px){#tools{bottom:6px;gap:4px}#bar button{height:32px}#hint{padding:3px 8px}}
+</style>
+<section hidden id="tools"><div id="hint"></div><div id="bar">
+<button id="knife" aria-pressed="false"><b>M</b>Messer</button>
+<button id="attack"><b>J</b>Angreifen</button>
+<button id="arrest"><b>F</b>Festnehmen</button>
+<button id="lock"><b>E</b>Einsperren</button>
+<button id="ride"><b>T</b>Transportieren</button>
+</div></section>
 <aside><button id="sound" aria-label="Ton umschalten"></button><button id="help" aria-label="Spielanleitung">?</button><button hidden id="pause" aria-label="Pause">Ⅱ</button></aside>
 <div id="overlay" hidden><article><h2 id="heading"></h2><p id="copy"></p><button class="primary" id="ok"></button><button id="back">Hauptmenü</button></article></div>
 <script>
@@ -52,6 +77,119 @@ const $=id=>document.getElementById(id),canvas=$('field'),c=canvas.getContext('2
 let state='menu',record=0,audio,on=true,keys={},target,hero,gang,fx,time,total,last,W,H,S,topY
 try{record=Number(localStorage.hwVienna)||0}catch{}
 $('best').textContent=record
+let held,armed,job,cell,departed,serial,van,notice,until,cool,jailFx
+const gap=(p,q=hero)=>Math.hypot(p.x-q.x,p.y-q.y)
+const station=right=>({x:right?W-Math.min(W*.21,105*S):Math.min(W*.21,105*S),y:topY+12*S})
+const nearby=right=>gap(station(right))<92*S
+const limit=()=>H-(H<=500?73:111)-45*S
+function resetShift(){
+ held=job=van=null;armed=false;cell=departed=serial=cool=until=jailFx=0;notice=''
+}
+function say(s){notice=s;until=1.65}
+function tips(){
+ const done=held&&held.review<=0,approved=done&&held.pass
+ let hint='Berühren zum Festnehmen · F zur Verfolgung'
+ if(armed)hint='J zum Angreifen · F zum gewaltfreien Festnehmen'
+ if(job)hint=job.kind==='arrest'?'Verfolgung läuft …':'Zum Ziel unterwegs …'
+ if(held){
+ let status=!done?'Prüfung läuft …':approved?'Abschiebung genehmigt':'Nur Haft genehmigt'
+ hint='Fall '+held.id+' · '+status+' · '+(nearby(false)?'E zum Einsperren':approved&&nearby(true)?'T zur Abfahrt':'T zum Transport')
+ }
+ $('hint').textContent=until>0?notice:hint
+ $('knife').className=armed?'armed':''
+ $('knife').setAttribute('aria-pressed',String(armed))
+ $('arrest').className=!held&&!armed?'ready':''
+ $('attack').className=armed&&!held?'ready':''
+ $('lock').className=held&&nearby(false)?'ready':''
+ $('ride').className=held&&!nearby(false)?'ready':''
+ $('cell').textContent='Zelle '+cell
+}
+function action(k){
+ if(state!=='play')return
+ until=0
+ if(k==='m'){armed=!armed;job=target=null;tone(armed?520:300);say(armed?'Messer ausgerüstet':'Messer abgelegt');return}
+ if(k==='f'||k==='j'){
+ if(held){say('Zuerst den laufenden Transport abschließen');return}
+ let p=gang.filter(p=>p.hp>0).sort((a,b)=>gap(a)-gap(b)+(k==='j'?(a.hp-b.hp)*.45:0))[0]
+ if(!p||cool>0)return
+ armed=k==='j';job={kind:armed?'attack':'arrest',p};target=p
+ return
+ }
+ if(!held){say('Zuerst eine Figur festnehmen');return}
+ if(k==='e'){
+ if(!nearby(false)){job=null;target=station(false);say('Zur Polizei · dort erneut E drücken');return}
+ cell++;jailFx=.48;say('Eingesperrt · '+cell+' in der Zelle');tone(180);tone(115,.22,.11)
+ }else if(k==='t'){
+ if(held.review>0){say('Behördliche Entscheidung steht noch aus');return}
+ if(held.pass&&nearby(true)){
+ if(van){say('Das Fahrzeug ist noch unterwegs');return}
+ van={...station(true),age:0};departed++;say('Transport fährt ab');tone(210,.45);tone(310,.5,.18)
+ }else{
+ job=null;target=station(held.pass)
+ say(held.pass?'Zur Abschiebestation · dort erneut T drücken':'Zur Polizeistation · dort E drücken')
+ return
+ }
+ }else return
+ held=target=job=null
+}
+;['knife','attack','arrest','lock','ride'].forEach((id,i)=>$(id).onclick=()=>action('mjfet'[i]))
+function advance(dt){
+ jailFx=Math.max(0,jailFx-dt);cool=Math.max(0,cool-dt);until-=dt
+ if(van&&(van.age+=dt)>2.1)van=null
+ if(held){
+ let x=hero.x+(hero.x<W/2?51:-51)*S,y=hero.y-9*S
+ held.x+=(x-held.x)*Math.min(1,dt*10);held.y+=(y-held.y)*Math.min(1,dt*10)
+ held.f=hero.f;held.t=hero.t
+ if(held.review>0&&(held.review-=dt)<=0){until=0;tone(800)}
+ }
+ if(job&&gap(job.p)<65*S){
+ let p=job.p;target=null;job=null
+ if(armed){
+ p.hp=Math.max(0,p.hp-34);p.flash=.36;cool=.25
+ tone(180,.13);tone(95,.19,.04)
+ if(!p.hp){p.fade=.65;tone(75,.4,.15)}
+ }else{hero.x=p.x;hero.y=p.y}
+ }
+}
+function badge(x,y,w,h,fill){
+ c.beginPath();c.roundRect(x,y,w,h,5);paint(fill,2)
+}
+function depot(right){
+ const a=station(right),active=held&&(!right||held.pass&&held.review<=0)
+ c.save();c.translate(a.x,a.y);c.scale(S,S)
+ oval(0,8,79,31,active?'#ffde3577':'#10142b35',0)
+ c.setLineDash([9,5]);c.strokeStyle=active?gold:'white';c.lineWidth=3;c.stroke();c.setLineDash([])
+ c.translate(0,-62)
+ badge(-68,-34,136,68,right?'#a55521':'#21458b')
+ badge(-80,-42,160,29,active?gold:ink)
+ c.fillStyle=active?ink:'white';c.font='20px B';c.fillText(right?'Abschiebestation':'Polizei · Zelle '+cell,0,-21)
+ badge(-50,-9,100,42,'#1c263f')
+ if(!right){
+ if(cell){oval(0,5,10,10,'#965234');oval(0,22,14,9,'#06ba79')}
+ for(let i=-42;i<50;i+=14){c.fillStyle='#b8cdea';c.fillRect(i,-8,4,40*(1-jailFx/.48))}
+ }else{c.fillStyle='white';c.font='32px B';c.fillText('»  »  »',0,22)}
+ c.restore()
+}
+function transport(){
+ if(!van)return
+ c.save();c.translate(van.x+Math.max(0,van.age-.5)**2*(W+180)*.48,van.y+S*15);c.scale(S,S)
+ oval(0,22,72,11,'#10142b44',0)
+ shape('M-65 -34H28L52 -5H65V18H-65Z','#f0f8ff')
+ badge(21,-29,14,22,'#76cadf');badge(-54,-27,62,23,'#437eaa')
+ oval(-25,-15,9,10,'#945037');c.fillStyle='#1649a7';c.fillRect(-64,1,128,11)
+ for(let x of [-40,42]){oval(x,20,12,12,ink);oval(x,20,6,6,'#aabbcf')}
+ c.restore()
+}
+function health(p){
+ c.save();c.translate(p.x,p.y);c.scale(S,S)
+ let y=p===hero?-79:-60
+ badge(-23,y,46,8,ink);c.fillStyle=p.hp>40?'#4ef08d':'#ffb62c';c.fillRect(-21,y+2,42*p.hp/100,4)
+ if(p===hero&&armed){c.save();c.scale(p.f,1);c.rotate(-cool*3);shape('M24 7L42 -19Q46 -4 30 10Z','#e7f8ff');shape('M19 11L24 5L30 10L24 17Z',ink);c.restore()}
+ if(p===held){oval(-7,10,6,6,'#c6d6ef');oval(6,10,6,6,'#c6d6ef')}
+ if(p.flash>0){c.globalAlpha=Math.min(1,p.flash*6);shape('M-42 -9L-17 -17L-26 -34L-4 -21L15 -38L12 -16L40 -6L11 0L9 22L-7 4L-30 17L-20 1Z',gold)}
+ c.restore()
+}
+
 function tone(f,d=.12,delay=0){
  if(!on||!window.AudioContext)return
  audio??=new AudioContext()
@@ -61,7 +199,7 @@ function tone(f,d=.12,delay=0){
 function speaker(){$('sound').innerHTML='<svg viewBox="0 0 24 24"><path d="M2 8H6L13 2V22L6 16H2Z"/><path fill="none" stroke="white" stroke-width="2" d="'+(on?'M16 8Q20 12 16 16M19 4Q26 12 19 20':'M16 9L22 15M22 9L16 15')+'"/></svg>'}
 speaker();$('sound').onclick=()=>{on=!on;speaker();tone(520)}
 function screen(play){
- for(let id of ['field','pause','score','timer'])$(id).hidden=!play
+ for(let id of ['field','pause','score','timer','tools','cell'])$(id).hidden=!play
  for(let id of ['menu','help','record'])$(id).hidden=play
  $('overlay').hidden=true
 }
@@ -69,7 +207,7 @@ function dialog(mode){
  state=mode;keys={};target=null
  let end=mode==='end',help=mode==='help'
  $('heading').textContent=end?'Einsatz beendet!':help?'So spielst du':'Pause'
- $('copy').innerHTML=end?'Du hast <b>'+total+'</b> Happy Wednesdays gefangen.<br>Dein Rekord liegt bei '+record+'.':'Du bist Polizist Sebastian. Fange in 60 Sekunden möglichst viele Happy Wednesdays in Wien. Du erkennst sie am grünen Shirt mit dem weißen W.<br><br>Bewege dich mit WASD oder den Pfeiltasten. Am Handy oder mit der Maus tippst du aufs Ziel oder ziehst über den Platz. Berühren reicht zum Fangen!'
+ $('copy').innerHTML=end?'Du hast <b>'+total+'</b> Happy Wednesdays gefangen.<br>Zelle • '+cell+' · Abfahrten • '+departed+'<br>Dein Rekord liegt bei '+record+'.':'Du bist Polizist Sebastian. Fange in 60 Sekunden möglichst viele Happy Wednesdays in Wien. Du erkennst sie am grünen Shirt mit dem weißen W.<br><br>Bewege dich mit WASD oder den Pfeiltasten. Am Handy oder mit der Maus tippst du aufs Ziel oder ziehst über den Platz. <br><br><b>F</b> verfolgt und verhaftet. Ohne Messer reicht Berühren. Nach der Prüfung bringt <b>T</b> dich zur passenden Station. Dort sperrt <b>E</b> die Figur ein oder <b>T</b> startet bei Genehmigung die Abfahrt. Du kannst immer selbst zur Polizei gehen.<br><br><b>M</b> wechselt die Ausrüstung. <b>J</b> rüstet das Messer aus und löst einen Comic-Angriff aus. Nur Festnahmen zählen.'
  $('ok').textContent=end?'Nochmal spielen':help?'Spiel starten':'Weiter'
  $('overlay').hidden=false
 }
@@ -82,33 +220,38 @@ function resume(){state='play';last=performance.now();$('overlay').hidden=true}
 function resize(){
  let w=W,h=H;W=innerWidth;H=innerHeight;let d=Math.min(devicePixelRatio,2)
  canvas.width=W*d;canvas.height=H*d;c.setTransform(d,0,0,d,0,0)
- S=Math.min(W/560,H/650,1.65);topY=Math.max(.31*H,62+45*S)
- if(hero){for(let p of [hero,...gang]){p.x*=W/w;p.y*=H/h;bound(p)}target=null;fx=[];draw()}
+ S=Math.min(W/560,H/650,1.65);topY=Math.max(.31*H,68+94*S)
+ if(hero){for(let p of [hero,...gang,...(held?[held]:[])]){p.x*=W/w;p.y*=H/h;bound(p)}job=target=van=null;fx=[];draw()}
 }
 onresize=resize;resize()
 function start(){
- screen(true);time=60;total=0;fx=[];keys={};target=null
- hero={x:W*.5,y:H*.66,f:1,t:0};gang=[]
+ resetShift();screen(true);time=60;total=0;fx=[];keys={};target=null
+ hero={hp:100,x:W*.5,y:H*.66,f:1,t:0};bound(hero);gang=[]
  for(let i=0;i<5;i++)gang.push(spawn())
  hud();resume();tone(440);tone(660,.2,.1)
 }
 function spawn(){
  let x,y
- for(let i=0;i<40;i++){x=35*S+Math.random()*(W-70*S);y=topY+Math.random()*(H-50*S-topY)
+ for(let i=0;i<40;i++){x=35*S+Math.random()*(W-70*S);y=topY+Math.random()*(limit()-topY)
  if(Math.hypot(x-hero.x,y-hero.y)>Math.min(W,H)*.38&&gang.every(p=>Math.hypot(x-p.x,y-p.y)>95*S))break}
- return{x,y,a:Math.random()*6.28,t:0,f:1,turn:0}
+ serial++;return{id:serial,pass:serial%2===1,hp:100,flash:0,x,y,a:Math.random()*6.28,t:0,f:1,turn:0}
 }
-function hud(){$('score').textContent='Gefangen '+total;$('timer').textContent='0:'+String(Math.ceil(time)).padStart(2,'0');if(time>59)$('timer').textContent='1:00';$('timer').style.color=time<=10?'#ff7755':gold}
-function bound(p){p.x=Math.max(33*S,Math.min(W-33*S,p.x));p.y=Math.max(topY,Math.min(H-47*S,p.y))}
+function hud(){tips();$('score').textContent='Festnahmen '+total;$('timer').textContent='0:'+String(Math.ceil(time)).padStart(2,'0');if(time>59)$('timer').textContent='1:00';$('timer').style.color=time<=10?'#ff7755':gold}
+function bound(p){p.x=Math.max(33*S,Math.min(W-33*S,p.x));p.y=Math.max(topY,Math.min(limit(),p.y))}
 function update(dt){
  time=Math.max(0,time-dt)
  let dx=+(keys.d||keys.arrowright||0)-(keys.a||keys.arrowleft||0),dy=+(keys.s||keys.arrowdown||0)-(keys.w||keys.arrowup||0)
  if(target){dx=target.x-hero.x;dy=target.y-hero.y}
  let len=Math.hypot(dx,dy),speed=Math.sqrt(W*H)*.43
  if(len){let step=Math.min(speed*dt,target?len:Infinity);hero.x+=dx/len*step;hero.y+=dy/len*step;hero.t+=dt*15;if(Math.abs(dx)>.01)hero.f=Math.sign(dx);if(target&&len<=step)target=null;bound(hero)}
+ advance(dt)
  for(let [i,p] of gang.entries()){
+ p.flash-=dt
+ if(!p.hp){if((p.fade-=dt)<=0)gang[i]=spawn();continue}
+ if(p.flash>-.36&&armed)continue
  let x=p.x-hero.x,y=p.y-hero.y,r=Math.hypot(x,y)
- if(r<47*S){
+ if(!armed&&!held&&r<47*S){
+ held=p;held.review=1.5;job=target=null;until=0
  total++;fx.push({x:p.x,y:p.y,life:.55});gang[i]=spawn();tone(620);tone(930,.16,.065)
  if(total>record){record=total;$('best').textContent=record;try{localStorage.hwVienna=record}catch{}}
  continue}
@@ -118,7 +261,7 @@ function update(dt){
  let v=speed*(.26+(60-time)*.005)*dt
  p.x+=Math.cos(p.a)*v;p.y+=Math.sin(p.a)*v;p.f=Math.cos(p.a)>0?1:-1;p.t+=dt*11
  if(p.x<33*S||p.x>W-33*S)p.a=Math.PI-p.a
- if(p.y<topY||p.y>H-47*S)p.a=-p.a
+ if(p.y<topY||p.y>limit())p.a=-p.a
  bound(p)
  }
  fx=fx.filter(p=>(p.life-=dt)>0);hud()
@@ -129,7 +272,7 @@ function paint(color,line){c.fillStyle=color;c.fill();if(line){c.lineWidth=line;
 function shape(d,color,line=2.5){let p=new Path2D(d);c.fillStyle=color;c.fill(p);if(line){c.lineWidth=line;c.strokeStyle=ink;c.stroke(p)}}
 function person(p){
  let cop=p===hero,skin=cop?'#ffb27b':'#945037',shirt=cop?'#234ba2':'#00b868',s=Math.sin(p.t)
- c.save();c.translate(p.x,p.y);c.scale(S*p.f,S);c.lineJoin='round'
+ c.save();c.translate(p.x,p.y);if(!p.hp){c.globalAlpha=p.fade/.65;c.rotate(1-p.fade/.65)}c.scale(S*p.f,S);c.lineJoin='round'
  oval(0,39,30,7,'#3a183d55',0)
  if(cop){oval(0,37,34,10,'#00dcff44',0);c.lineWidth=3;c.strokeStyle='#00eaff';c.stroke()}
  c.translate(0,-Math.abs(s)*4)
@@ -155,21 +298,21 @@ function person(p){
 }
 function draw(){
  c.clearRect(0,0,W,H);c.textAlign='center'
- if(target){c.strokeStyle='white';c.lineWidth=3;c.beginPath();c.arc(target.x,target.y,14,0,7);c.stroke()}
- ;[...gang,hero].sort((a,b)=>a.y-b.y).forEach(person)
+ depot(false);depot(true);if(target){c.strokeStyle='white';c.lineWidth=3;c.beginPath();c.arc(target.x,target.y,14,0,7);c.stroke()}
+ ;[...gang,hero,...(held?[held]:[])].sort((a,b)=>a.y-b.y).forEach(p=>{person(p);if(p.hp)health(p)});transport()
  for(let p of fx){c.save();c.translate(p.x,p.y-(.55-p.life)*100);c.scale(S,S);c.rotate(-.16);c.globalAlpha=Math.min(1,p.life*5);c.font='48px B';c.lineWidth=7;c.strokeStyle=ink;c.strokeText('+1',0,0);c.fillStyle=gold;c.fillText('+1',0,0);c.restore()}
 }
 function frame(now){if(state==='play'){let dt=Math.max(0,(now-last)/1000);last=now;while(dt>0&&state==='play'){let step=Math.min(.025,dt);update(step);dt-=step}draw()}requestAnimationFrame(frame)}
 requestAnimationFrame(frame)
 onkeydown=e=>{
- let k=e.key.toLowerCase()
+ let k=e.key.toLowerCase();if(k.length===1&&'mjfet'.includes(k)&&!e.repeat)action(k)
  if(k==='escape'&&!e.repeat){if(state==='play')dialog('pause');else if(state==='pause')resume();else if(state==='help')$('back').click()}
- if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(k)){e.preventDefault();target=null;keys[k]=1}
+ if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(k)){e.preventDefault();job=target=null;keys[k]=1}
 }
 onkeyup=e=>delete keys[e.key.toLowerCase()]
 onblur=()=>{if(state==='play')dialog('pause')}
 document.onvisibilitychange=()=>{if(document.hidden&&state==='play')dialog('pause')}
-function aim(e){if(state==='play'){target={x:e.clientX,y:e.clientY};bound(target)}}
+function aim(e){if(state==='play'){job=null;target={x:e.clientX,y:e.clientY};bound(target)}}
 canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);aim(e)}
 canvas.onpointermove=e=>{if(canvas.hasPointerCapture(e.pointerId))aim(e)}
 </script></html>
