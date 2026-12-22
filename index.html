@@ -68,7 +68,7 @@ header,aside{gap:4px}aside{right:1.5vw}header{left:1.5vw}
 <section hidden id="tools"><button hidden id="gear">Ausrüstung</button><button hidden id="party">Club-Extras</button>
 <div id="music" hidden><a href="https://www.youtube.com/watch?v=Ys7-6_t7OEQ" target="_blank" rel="noopener noreferrer">♫ Beauty and a Beat ↗</a><label><span id="fileLabel">+ Eigene Musik</span><input id="pickSong" type="file" accept="audio/*" hidden></label></div>
 <button hidden id="door2" aria-label="Geheimtür zum Keller"><span>Ⅱ</span>Geheimtür</button>
-<div hidden id="basement"><strong>Geheime Kellerplantage</strong><div id="roster"></div><div id="stockText"></div><progress id="growth" max="60" value="0"></progress><button id="sellAll">Gras verkaufen</button><div><button id="prev">‹</button><button id="upstairs">↑ Zur Wache</button><button id="next">›</button></div></div><div id="energy" hidden></div><div id="counter" hidden><div>Merts Feinkostabteilung</div><small id="power"></small><div id="menuFood"><button id="food0">Austern · 30 €<small>+1 Muskelstufe</small></button><button id="food1">Garnelen · 10 €<small>Volle Energie</small></button><button id="food2">Kaviar · 40 €<small>+20 HP</small></button></div></div><div id="dispatch" hidden><div id="house">Polizei · Hause Scrattmeier</div><div id="taskName"></div><div id="detail"></div><div id="pay"></div><button id="accept">Auftrag annehmen</button></div><div id="track" hidden></div><div hidden id="buff"></div><div id="hint"></div><div id="tableMenu" hidden><div><button id="order0"><span></span><small></small></button><button id="order1"><span></span><small></small></button></div><button id="floor">Zur Tanzfläche</button></div><div hidden id="services"><button id="vip">Tisch · 100 €</button><button id="heal">Massage · 50 €</button><button id="elixir">WLKs Zaubertrank · 100 €</button><button id="move">Tanzen</button><button id="book">Show buchen · 100 €</button></div><button hidden id="exit" style="pointer-events:auto;background:#ffdc2f;color:#10142b">Zurück auf die Straße</button><div id="bar">
+<div hidden id="basement"><strong>Geheime Kellerplantage</strong><div id="stats"></div><button id="manage">Tycoon · Verwalten</button><div id="roster"></div><div id="stockText"></div><progress id="growth" max="60" value="0"></progress><button id="sellAll">Gras verkaufen</button><div><button id="prev">‹</button><button id="upstairs">↑ Zur Wache</button><button id="next">›</button></div></div><div id="energy" hidden></div><div id="counter" hidden><div>Merts Feinkostabteilung</div><small id="power"></small><div id="menuFood"><button id="food0">Austern · 30 €<small>+1 Muskelstufe</small></button><button id="food1">Garnelen · 10 €<small>Volle Energie</small></button><button id="food2">Kaviar · 40 €<small>+20 HP</small></button></div></div><div id="dispatch" hidden><div id="house">Polizei · Hause Scrattmeier</div><div id="taskName"></div><div id="detail"></div><div id="pay"></div><button id="accept">Auftrag annehmen</button></div><div id="track" hidden></div><div hidden id="buff"></div><div id="hint"></div><div id="tableMenu" hidden><div><button id="order0"><span></span><small></small></button><button id="order1"><span></span><small></small></button></div><button id="floor">Zur Tanzfläche</button></div><div hidden id="services"><button id="vip">Tisch · 100 €</button><button id="heal">Massage · 50 €</button><button id="elixir">WLKs Zaubertrank · 100 €</button><button id="move">Tanzen</button><button id="book">Show buchen · 100 €</button></div><button hidden id="exit" style="pointer-events:auto;background:#ffdc2f;color:#10142b">Zurück auf die Straße</button><div id="bar">
 <button id="jail"><strong id="actionName">Töten</strong> <span id="jCount"></span></button><button id="fly">Abschieben <span id="fCount"></span></button></div></section>
 <style>#bar button{flex-direction:row;gap:10px;max-width:230px;font-size:clamp(18px,2.1vw,30px);height:clamp(34px,6vh,56px)}#bar span{color:white;background:#10142b;border-radius:20px;padding:0 8px}#score{color:#ffdc2f}canvas.clinic{background:url(scene12-4.png) 53% 50%/cover}
 #cash{background:#087753;color:#fff;padding:0 10px}
@@ -131,6 +131,10 @@ canvas.cellar{background:url(scene12-7.png) center/100% 100%}
 #roster{color:white;font:600 14px Arial;margin:4px 0}
 #basement>div:last-child{display:flex;justify-content:center;gap:7px}
 #basement button{background:gold;color:#181635;height:35px;font-size:18px}
+#stats{font:600 14px Arial;margin:5px auto;color:#79e3fc}
+#basement #manage{margin:4px auto;background:#8ee9ff;width:100%}
+#jail{touch-action:none;user-select:none}
+#jail:active{filter:brightness(1.35)}
 #stockText{font:600 14px Arial;color:#bcfbcf}
 #growth{display:block;width:100%;height:9px;accent-color:#5ce990;margin:5px auto}
 #basement #sellAll{background:#75efb3;margin:6px auto;width:100%}
@@ -181,10 +185,43 @@ function caught(){
 let herbStock=0,growth=0,receipt='',receiptTime=0
 try{herbStock=Math.max(0,Math.floor(Number(localStorage.hwStock)||0))}catch{}
 function saveStock(){try{localStorage.hwStock=herbStock}catch{}}
-function rate(){return Math.min(crew.length,8)}
+let company={level:1,lead:false,sales:false,auto:false},saleTimer=30
+try{Object.assign(company,JSON.parse(localStorage.hwTycoon)||{})}catch{}
+function rate(){return (Math.min(crew.length,8)+(company.lead?2:0))*(1+(company.level-1)*.5)}
+function manage(){
+ if(!underground||state!=='play')return
+ notice=0;$('storeTitle').textContent='Keller Tycoon'
+ const items=$('items');items.replaceChildren()
+ const rows=[
+ ['Mia · Produktion',180,'Bringt zwei zusätzliche Kräfte mit. Arbeitet auch bei leerem Keller.','lead'],
+ ['Leo · Verkauf',250,'Verkauft alle 30 Sekunden den Vorrat für 18 € pro Stück.','sales'],
+ ['Ausbau · Stufe '+company.level,100*company.level,'Je Stufe +50 % der Grundproduktion. Maximum Stufe 5.','level']]
+ for(const [name,price,desc,key] of rows){
+ const b=document.createElement('button'),owned=key==='level'?company.level>=5:company[key]
+ b.disabled=owned&&key!=='sales'
+ const label=owned?(key==='sales'?(company.auto?'Stoppen':'Starten'):key==='level'?'Maximum':'Eingestellt'):price+' €'
+ b.innerHTML='<span>'+name+'</span><b>'+label+'</b><small>'+desc+'</small>'
+ b.onclick=()=>{
+ if(!underground||state!=='play'||!b.isConnected)return
+ if(!owned&&!purchase(price)){$('balance').textContent='Dir fehlen '+(price-money)+' €';return}
+ if(key==='level')company.level++
+ else company[key]=true
+ if(key==='sales'){company.auto=!company.auto;saleTimer=30}
+ try{localStorage.hwTycoon=JSON.stringify(company)}catch{}
+ tone(660);manage()
+ }
+ items.append(b)
+ }
+ if(!$('store').open)$('store').showModal()
+ reportStock()
+}
+$('manage').onclick=manage
 function reportStock(){
+ const stats='Stufe '+company.level+' · '+rate().toLocaleString('de-AT')+'/min'+(company.auto?' · Verkauf in '+Math.ceil(saleTimer)+' s':'')
+ $('stats').textContent=stats
+ if($('store').open&&notice<=0)$('balance').textContent=money+' € · '+stats
  $('growth').value=growth
- const status=receiptTime>0?receipt:rate()?'Nächste Einheit in '+Math.ceil((60-growth)/rate())+' s':'Im Flugmodus Räuber fangen'
+ const status=receiptTime>0?receipt:rate()?'Nächste Einheit in '+Math.ceil((60-growth)/rate())+' s':'Mia einstellen, um zu starten'
  $('stockText').textContent='Gras · '+herbStock+' × 15 € · '+status
  $('sellAll').disabled=!herbStock
  $('sellAll').textContent='Alles verkaufen · '+(herbStock*15)+' €'
@@ -193,11 +230,18 @@ function production(dt){
  receiptTime-=dt
  growth+=dt*rate()
  if(growth>=60-1e-8){growth=Math.max(0,growth-60);herbStock++;saveStock()}
+ if(company.auto&&(saleTimer-=dt)<=1e-8){
+ saleTimer+=30
+ if(herbStock)sellStock(18)
+ }
  if(underground)reportStock()
 }
 $('sellAll').onclick=()=>{
  if(!underground||state!=='play'||!herbStock)return
- const value=herbStock*15
+ sellStock(15)
+}
+function sellStock(price){
+ const value=herbStock*price
  herbStock=0;saveStock();wallet(value);tone(784)
  receipt='Verkauft! +'+value+' €';receiptTime=2.5;reportStock()
 }
@@ -250,7 +294,7 @@ function screen(play){
  for(let id of ['menu','help','record'])$(id).hidden=play
  $('overlay').hidden=true
 }
-function dialog(mode){$("store").close();
+function dialog(mode){stopFire();$("store").close();
  state=mode;audioState();keys={};target=null
  let end=mode==='end',help=mode==='help'
  $('heading').textContent=end?'Sebastian ist K. o.!':help?'So spielst du':'Pause'
@@ -453,14 +497,26 @@ try{Object.assign(gear,JSON.parse(localStorage.hwGear)||{})}catch{}
 const offers=[
  ['Frostblaster',150,'Stoppt alle Verfolger alle 8 s für 2 s.','ice'],
  ['Fangnetz',100,'Vergrößert den Fangradius um 40 %.','net'],
- ['Pistole',200,'Automatisch · hohe Reichweite · ein Schuss pro Sekunde.','pistol'],
- ['Maschinenpistole',400,'Automatisch · kurze Reichweite · vier Schüsse pro Sekunde.','mp'],
+ ['Pistole',200,'Einzelschuss · hohe Reichweite · ein Schuss pro Sekunde.','pistol'],
+ ['Maschinenpistole',400,'Gedrückt halten · kurze Reichweite · vier Schüsse pro Sekunde.','mp'],
  ['Lasershow',70,'Leuchtende Farben bis zum Einsatzende.','laser'],
  ['Konfetti',20,'15 Sekunden Konfettiregen im Club.','rain']]
 function gun(){return gear.active==='pistol'||gear.active==='mp'}
-let reloadTime=0
+let reloadTime=0,trigger=false,pending=false
+function stopFire(){trigger=pending=false}
+function pressFire(){
+ if(state!=='play'||inside||!gun())return
+ choose(0);trigger=true;pending=reloadTime<=0
+}
+const fireButton=$('jail')
+fireButton.onpointerdown=e=>{
+ if(!gun()||e.button!==0)return
+ fireButton.setPointerCapture(e.pointerId);pressFire()
+}
+fireButton.onlostpointercapture=fireButton.onpointerup=()=>{trigger=false}
+fireButton.onpointercancel=stopFire
 function shops(){
- const label=gear.active==='mp'?'MP':gear.active==='pistol'?'Pistole':'Töten'
+ const label=gun()?'Feuer':'Töten'
  if($('actionName').textContent!==label)$('actionName').textContent=label
  $('gear').hidden=!station||underground
  $('party').hidden=!inside||station||clinic||deli||vip
@@ -508,7 +564,7 @@ function mertHit(p){
  notifyPlayer('Mert! −'+loss+' € · HP halbiert')
 }
 
-function start(){laser=robbed=false;rain=frost=iceWait=0;underground=false;canvas.classList.remove("cellar");$("door2").hidden=$("basement").hidden=true;vip=false;sip=deliver=0;$("tools").classList.remove("seated");deli=false;energy=100;canvas.classList.remove("deli");$("tools").classList.remove("deliUI");station=false;nextSpawn=3;canvas.classList.remove("station");$("tools").classList.remove("office");boosted=flash=0;treating=booked=dancing=false;
+function start(){stopFire();laser=robbed=false;rain=frost=iceWait=0;underground=false;canvas.classList.remove("cellar");$("door2").hidden=$("basement").hidden=true;vip=false;sip=deliver=0;$("tools").classList.remove("seated");deli=false;energy=100;canvas.classList.remove("deli");$("tools").classList.remove("deliUI");station=false;nextSpawn=3;canvas.classList.remove("station");$("tools").classList.remove("office");boosted=flash=0;treating=booked=dancing=false;
  clinic=false;bills=[];notice=0;wallet(0);canvas.classList.remove("clinic");screen(true);choose(gun()?0:1);reloadTime=0;inside=false;shield=access=0;canvas.classList.remove("shop");$("bar").hidden=false;$("exit").hidden=true;shots=[];defeated=flown=0;time=0;total=0;fx=[];keys={};target=null
  hero={hp:100,x:W*.5,y:H*.66,f:1,t:0};gang=[]
  for(let i=0;i<9;i++)gang.push({...spawn(),green:i%2===0,delay:.45+Math.random()*.85})
@@ -527,7 +583,7 @@ function bottom(){return H-(H<=500?75:112)-43*S}
 function bound(p){p.x=Math.max(33*S,Math.min(W-33*S,p.x));p.y=Math.max(topY,Math.min(bottom(),p.y))}
 let mode=0,defeated=0,flown=0,shots=[]
 function choose(n){
- mode=n
+ if(n)stopFire();mode=n
  ;['jail','fly'].forEach((id,i)=>{$(id).className=i===n?'ready':'';$(id).setAttribute('aria-pressed',String(n===i))})
 }
 $('jail').onclick=()=>choose(0);$('fly').onclick=()=>choose(1)
@@ -681,7 +737,7 @@ function physio(){
 
 const doors=[.125,.625,.375,.875]
 const doorway=(x,w)=>doors.findIndex(a=>Math.abs(x-a*W)<Math.min(W*.124,w*Math.max(S,.65)))
-function room(enter,which=0){if(treating)return;dancing=false;
+function room(enter,which=0){stopFire();if(treating)return;dancing=false;
  let side=enter?which:deli?3:station?2:clinic?1:0;deli=enter&&side===3;canvas.classList.toggle('deli',deli);$('tools').classList.toggle('deliUI',deli);station=enter&&side===2;canvas.classList.toggle("station",station);$("tools").classList.toggle("office",station)
  clinic=enter&&side===1;notice=0;bills=[];canvas.classList.toggle('clinic',clinic)
 
@@ -751,7 +807,7 @@ function hud(){shops();taskUI();foodUI();
  $('other').style.setProperty('--hp',hero.hp+'%')
  interiorUI()
  $('timer').textContent='Stufe '+(1+Math.floor(time/30))
- $('hint').textContent=notice>0?message:deli?'Jede Portion füllt deine Energie auf':station?'':clinic?(treating?'Physio WLK · Massage läuft …':(hero.hp===100?'HP voll':'Heilung auf 100 HP')+' · Trank für 10 s doppeltes Tempo'):inside?'Dam Dam · Tanzshow für diese Runde':gang.some(p=>p.warn)?'Achtung! In Bewegung bleiben':mission.active?'Räuber +10 € · Guthaben antippen zum Werfen':'Aufträge bei Günther · Zweite Tür von links'
+ $('hint').textContent=notice>0?message:deli?'Jede Portion füllt deine Energie auf':station?'':clinic?(treating?'Physio WLK · Massage läuft …':(hero.hp===100?'HP voll':'Heilung auf 100 HP')+' · Trank für 10 s doppeltes Tempo'):inside?'Dam Dam · Tanzshow für diese Runde':gun()&&!mode?(gear.active==='mp'?'MP · Feuer oder Leertaste halten':'Pistole · Feuer oder Leertaste drücken'):gang.some(p=>p.warn)?'Achtung! In Bewegung bleiben':mission.active?'Räuber +10 € · Guthaben antippen zum Werfen':'Aufträge bei Günther · Zweite Tür von links'
  barUI();$('jCount').textContent=defeated;$('fCount').textContent=flown
 }
 function update(dt){production(dt);if(vip){sip=Math.max(0,sip-dt);deliver=Math.max(0,deliver-dt)}
@@ -780,22 +836,21 @@ function update(dt){production(dt);if(vip){sip=Math.max(0,sip-dt);deliver=Math.m
  if(access<=0&&doorway(hero.x,49)>=0&&hero.y<topY+14*S){room(true,doorway(hero.x,49));return}
  reloadTime=Math.max(0,reloadTime-dt)
  let hit=null
- if(!mode&&gun()&&!reloadTime){
+ if(!mode&&gun()&&reloadTime<1e-8&&(pending||trigger&&gear.active==='mp')){
+ pending=false
  let nearest=(gear.active==='mp'?175:275)*S
  for(const enemy of gang){
  const distance=Math.hypot(enemy.x-hero.x,enemy.y-hero.y)
  if(distance<nearest){nearest=distance;hit=enemy}
  }
- if(hit){
- hero.f=hit.x<hero.x?-1:1
+ if(hit)hero.f=hit.x<hero.x?-1:1
  reloadTime=gear.active==='mp'?.25:1
- shots.push({x:hero.x+hero.f*36*S,y:hero.y,to:{x:hit.x,y:hit.y},age:0})
+ shots.push({x:hero.x+hero.f*36*S,y:hero.y,to:hit?{x:hit.x,y:hit.y}:{x:hero.x+hero.f*nearest,y:hero.y},age:0})
  tone(125,.06);tone(70,.09,.025)
- }
  }
  for(let p of gang){
  let x=p.x-hero.x,y=p.y-hero.y,r=Math.hypot(x,y)
- if(p===hit||r<(gear.active==='net'?71.4:51)*S){
+ if(p===hit||(mode||!gun())&&r<(gear.active==='net'?71.4:51)*S){
  total++;if(p!==hit&&p.mert&&!robbed&&frost<=0)mertHit(p);else wallet(10);p.out=true
  progress('alle');if(p.chaser)progress('jagd')
  if(total>record){record=total;$('best').textContent=record;try{localStorage.hwPatrolRecord=record}catch{}}
@@ -939,11 +994,12 @@ function draw(){
 function frame(now){if(state==='play'){let dt=Math.max(0,(now-last)/1000);last=now;while(dt>0&&state==='play'){let step=Math.min(.025,dt);update(step);dt-=step}draw()}requestAnimationFrame(frame)}
 requestAnimationFrame(frame)
 onkeydown=e=>{if($("store").open)return;
+ if(e.code==='Space'&&state==='play'&&!inside&&gun()){e.preventDefault();if(!e.repeat)pressFire();return}
  let k=e.key.toLowerCase();if(k==='g'&&!e.repeat)toss()
  if(k==='escape'&&!e.repeat){if(state==='play')dialog('pause');else if(state==='pause')resume();else if(state==='help')$('back').click()}
  if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(k)){e.preventDefault();target=null;keys[k]=1}
 }
-onkeyup=e=>delete keys[e.key.toLowerCase()]
+onkeyup=e=>{if(e.code==='Space')trigger=false;delete keys[e.key.toLowerCase()]}
 onblur=()=>{if(state==='play')dialog('pause')}
 document.onvisibilitychange=()=>{if(document.hidden&&state==='play')dialog('pause')}
 function aim(e){if(state==='play'&&!station&&!deli&&!vip){target={x:e.clientX,y:e.clientY};if(!inside&&doorway(target.x,65)>=0&&target.y<=topY+15*S)target={x:W*doors[doorway(target.x,65)],y:topY};bound(target);if(inside)target.y=Math.max(target.y,Math.min(bottom(),H*.54))}}
